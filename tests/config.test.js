@@ -11,13 +11,15 @@ test("the command line overrides the config file, which overrides the defaults",
   try {
     const file = path.join(dir, "core.json");
     fs.writeFileSync(file, JSON.stringify({ port: 6000, dataDir: "from-file" }));
-    assert.deepEqual(loadConfig(["--config", file]), { port: 6000, dataDir: "from-file", qosPingPort: 22222 });
-    assert.deepEqual(loadConfig(["--config", file, "--port", "6001", "--data", "from-args"]), { port: 6001, dataDir: "from-args", qosPingPort: 22222 });
+    assert.deepEqual(loadConfig(["--config", file]), { port: 6000, dataDir: "from-file", giveAllCosmetics: true, qosPingPort: 22222 });
+    assert.deepEqual(loadConfig(["--config", file, "--port", "6001", "--data", "from-args"]), { port: 6001, dataDir: "from-args", giveAllCosmetics: true, qosPingPort: 22222 });
     // The QoS ping answer's UDP port (Core-Backend #123): Epic's 22222, another, or 0 for none.
     assert.equal(loadConfig(["--config", file, "--qos-ping-port", "0"]).qosPingPort, 0);
     assert.throws(() => loadConfig(["--qos-ping-port", "70000"]), /Invalid qosPingPort/);
     assert.throws(() => loadConfig(["--config", path.join(dir, "missing.json")]), /not found/);
     assert.throws(() => loadConfig(["--port", "seventy"]), /Invalid port/);
+    fs.writeFileSync(file, JSON.stringify({ giveAllCosmetics: false }));
+    assert.equal(loadConfig(["--config", file]).giveAllCosmetics, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

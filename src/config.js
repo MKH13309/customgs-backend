@@ -5,6 +5,7 @@ import { validateNetwork } from "./network.js";
 const defaults = {
   port: 5595,
   dataDir: "data",
+  giveAllCosmetics: true,
   // The UDP port the game's QoS region pings are answered on (matchmaking/qos.js, Core-Backend #123): Epic's, 22222. 0: none.
   qosPingPort: 22222
 };
