@@ -1,5 +1,5 @@
 import { payPlayerOnSession } from "../../tournaments/payouts.js";
-import { arenaMatchPoints, arenaModeOf, arenaSeasonOf } from "../../tournaments/arena.js";
+import { arenaMatchPoints, arenaModeOf, arenaSeasonKey, arenaSeasonOf } from "../../tournaments/arena.js";
 import { enteredWindowOf } from "../../tournaments/eventsservice.js";
 import { isShowdownPlaylist, tournamentsCompleteMessage } from "../../tournaments/showdown.js";
 import express from "express";
@@ -16,7 +16,7 @@ import { athenaSeason, seasonLevels } from "../../gamedata/athena.js";
 import { addSeasonXp, awardVictory, matchXp, matchXpAwards, punchMedals, takeOutTodaysOnceADayAccolades, recordMatchProgress, rewardSources, superchargedXpOf, superchargeXp,
   umbrellaTypeOf } from "../../profiles/athena.js";
 import { lootEntry } from "../../profiles/items.js";
-import { boostedMatchXp, inProfileSeason, namesAthenaBuild, profileSeason, seasonNumber, takeUpSeason } from "../../profiles/seasons.js";
+import { boostedMatchXp, buildOfSeason, inProfileSeason, namesAthenaBuild, profileSeason, seasonNumber, takeUpSeason } from "../../profiles/seasons.js";
 import { grant } from "../../profiles/progress.js";
 import { openSession } from "../../profiles/session.js";
 import { rewardModes } from "../../settings/store.js";
@@ -319,15 +319,16 @@ export function battleRoyaleRoutes(context) {
       // Seasons 8's, 9's and X's Arena (Core-Backend #420, #442, #462, tournaments/arena.js): the match's Hype, by the division the
       // player held in the build's season, for the team's place and eliminations together (the team as above: the report's
       // players of this place).
-      const arenaBuild = build ?? (Object.hasOwn(buildVersions, currentBuild()) ? currentBuild() : null);
+      const arenaBuild = build ?? (Object.hasOwn(buildVersions, currentBuild()) ? currentBuild() : buildOfSeason(season));
       const arenaMode = context.arena ? arenaModeOf(playlistId, arenaBuild) : null;
       if (arenaMode) {
         const mates = results.filter((other) => other?.place === result.place && typeof other?.accountId === "string");
         const teamKills = mates.reduce((total, other) => total + (count(other.kills, 1000) ?? 0), 0);
         const arenaSeason = arenaSeasonOf(arenaBuild);
-        const { division } = context.arena.get(result.accountId, arenaSeason);
+        const arenaKey = arenaSeasonKey(arenaSeason, arenaMode);
+        const { division } = context.arena.get(result.accountId, arenaKey);
         const hype = arenaMatchPoints(arenaMode, division, { place, teamKills }, undefined, arenaSeason);
-        const record = context.arena.record(result.accountId, { matchId, points: hype }, arenaSeason);
+        const record = context.arena.record(result.accountId, { matchId, points: hype }, arenaKey);
         if (record) log("Battle Royale", `${result.accountId} earned ${hype} Hype in Season ${arenaSeason}'s Arena ${arenaMode} (division ${division + 1}): ${record.hype} Hype, division ${record.division + 1}`);
       }
       // A custom matchmaking key's match (Core-Backend #186) gives no V-Bucks, season XP or challenge progress while the

@@ -97,7 +97,10 @@ export const arenaSeasons = [8, 9, 10, 11];
 // Seasons whose divisions and scoring are fixed (Season X's and 11's), not the admin panel's Season 8 and 9 settings.
 export const hasFixedArena = (season) => season >= 10;
 export const hypeScoreId = "Hype";
-const modeSizes = { Solo: 1, Duos: 2, Trios: 3, Squads: 4 };
+export const lateGameHypeScoreId = "LateGameHype";
+export const arenaSeasonKey = (season, mode = null) => (mode === "LateGame" ? `${season}_lategame` : season);
+export const arenaHypeId = (mode = null) => (mode === "LateGame" ? lateGameHypeScoreId : hypeScoreId);
+const modeSizes = { Solo: 1, Duos: 2, Trios: 3, Squads: 4, LateGame: 2 };
 // Hype to leave each division, cumulative; the Champion League's is the largest int32 (it has no next division; the client
 // reads the field as an int). The first six are the admin panel's Arena tab's setting (settings arenaDivisionHype, #423),
 // these the defaults.
@@ -129,8 +132,8 @@ export const seasonXScoring = {
 // Season 11's scoring (🟡 Season X's Solo and bus fares; Squads Core's, above).
 export const season11Scoring = {
   busFares: seasonXScoring.busFares,
-  eliminationPoints: { Solo: seasonXScoring.eliminationPoints.Solo, Squads: 5 },
-  placementTiers: { Solo: seasonXScoring.placementTiers.Solo, Squads: [[1, 60], [2, 30], [3, 30], [6, 60]] }
+  eliminationPoints: { Solo: seasonXScoring.eliminationPoints.Solo, Squads: 5, LateGame: 15 },
+  placementTiers: { Solo: seasonXScoring.placementTiers.Solo, Squads: [[1, 60], [2, 30], [3, 30], [6, 60]], LateGame: [[1, 60], [3, 40], [7, 30], [15, 30]] }
 };
 const fixedScoring = { 10: seasonXScoring, 11: season11Scoring };
 // A season's scoring: Season X's and 11's own, Seasons 8's and 9's the settings'.
@@ -152,8 +155,8 @@ export const arenaWindowHours = windowHoursOf(arenaSeason);
 export const arenaWindowHoursOf = (build) => windowHoursOf(arenaSeasonOf(build));
 
 export const arenaLtms = ltms.filter((ltm) => ltm.arena);
-// The mode of an Arena LTM ("Solo", "Duos"), by its playlist.
-const modeOf = (ltm) => ltm.playlistName.replace(/^Playlist_ShowdownAlt_/, "");
+// The mode of an Arena LTM ("Solo", "Duos", or "LateGame"), by its playlist.
+const modeOf = (ltm) => (ltm?.lateGame ? "LateGame" : ltm.playlistName.replace(/^Playlist_ShowdownAlt_/, ""));
 export const arenaLtmsOf = (build) => arenaLtms.filter((ltm) => hasLtm(ltm.id, build));
 export const hasArena = (build) => arenaLtmsOf(build).length > 0;
 // The build's Arena modes whose switch is on (matchmakingModes arenaSolo, arenaDuos and arenaTrios, on by default; #423): a hidden mode has
@@ -165,7 +168,8 @@ export const isArenaPlaylist = (playlistId, build) => arenaLtmsOf(build).some((l
 export const arenaEventId = (mode, season = arenaSeason) => `epicgames_Arena_S${season}_${mode}`;
 export const divisionWindowId = (mode, rank, season = arenaSeason) => `Arena_S${season}_Division${rank + 1}_${mode}`;
 export const divisionTemplateId = (mode, rank, season = arenaSeason) => `eventTemplate_${divisionWindowId(mode, rank, season)}`;
-export const divisionToken = (rank, season = arenaSeason) => `ARENA_S${season}_Division${rank + 1}`;
+export const divisionToken = (rank, season = arenaSeason, mode = null) => (mode === "LateGame"
+  ? `ARENA_S${season}_LG_Division${rank + 1}` : `ARENA_S${season}_Division${rank + 1}`);
 
 // The division a Hype total reaches (0-based), by the thresholds alone.
 export const divisionOfHype = (hype, thresholds = divisionThresholds) => thresholds.findIndex((threshold) => hype < threshold);
@@ -241,10 +245,13 @@ export function createArenaStore(dataDir, thresholds = (season) => seasonThresho
 }
 
 // The tokens a player holds in a season: each division they have reached past the first.
-export const arenaTokensOf = (record, season = arenaSeason) => Array.from({ length: Math.max(0, record?.division ?? 0) }, (_, index) => divisionToken(index + 1, season));
+export const arenaTokensOf = (record, season = arenaSeason, mode = null) => Array.from({ length: Math.max(0, record?.division ?? 0) }, (_, index) => divisionToken(index + 1, season, mode));
 
-// FEventsServicePlayer's Arena part: the season's division tokens and Hype.
-export const arenaPlayerOf = (record, season = arenaSeason) => ({ tokens: arenaTokensOf(record, season), persistentScores: { [hypeScoreId]: record?.hype ?? 0 } });
+// FEventsServicePlayer's Arena part: the season's division tokens and Hype (plus Late Game Arena's separate tokens and Hype when active).
+export const arenaPlayerOf = (record, season = arenaSeason, lateGameRecord = null) => ({
+  tokens: [...arenaTokensOf(record, season), ...(lateGameRecord ? arenaTokensOf(lateGameRecord, season, "LateGame") : [])],
+  persistentScores: { [hypeScoreId]: record?.hype ?? 0, ...(lateGameRecord ? { [lateGameHypeScoreId]: lateGameRecord.hype ?? 0 } : {}) }
+});
 
 function scoringRulesOf(mode, rank, scoring) {
   const fare = scoring.busFares[rank];
@@ -264,12 +271,12 @@ function templateOf(ltm, rank, gameId, divisionThresholds, scoring, season) {
     gameId,
     eventTemplateId: divisionTemplateId(mode, rank, season),
     playlistId: ltm.playlistName,
-    persistentScoreId: hypeScoreId,
+    persistentScoreId: arenaHypeId(mode),
     matchCap: 0,
     useIndividualScores: false,
     scoringRules: scoringRulesOf(mode, rank, scoring),
     payoutTable: next ? [{ scoringType: "value", rolling: false, ranks: [{ threshold: divisionThresholds[rank],
-      payouts: [{ rewardType: "token", rewardMode: "standard", value: divisionToken(rank + 1, season), quantity: 1 }] }] }] : []
+      payouts: [{ rewardType: "token", rewardMode: "standard", value: divisionToken(rank + 1, season, mode), quantity: 1 }] }] }] : []
   };
 }
 
@@ -288,7 +295,7 @@ function windowOf(ltm, rank, divisionThresholds, season) {
     payoutDelay: 0,
     isTBD: false,
     visibility: "public",
-    requireAllTokens: rank ? [divisionToken(rank, season)] : [],
+    requireAllTokens: rank ? [divisionToken(rank, season, mode)] : [],
     requireAnyTokens: [],
     requireNoneTokensCaller: [],
     requireAllTeammatesEligible: false,
@@ -331,7 +338,8 @@ export function arenaTicket({ playlistId, tournamentId = "", windowId = "", part
   const held = record?.division ?? 0;
   const rank = windowId ? seasonThresholdsOf(season, settingsValue).findIndex((_, index) => divisionWindowId(mode, index, season) === windowId) : held;
   if (rank < 0 || rank > held) return refuse("invalid_event_window_id", `Tournament ${arenaEventId(mode, season)} has no event window ${windowId}.`);
-  if (partySize !== modeSizes[mode]) return refuse("wrong_number_of_event_players", "You need to be in a full party for this tournament.");
+  const validParty = mode === "LateGame" ? (partySize >= 1 && partySize <= 2) : (partySize === modeSizes[mode]);
+  if (!validParty) return refuse("wrong_number_of_event_players", "You need to be in a full party for this tournament.");
   return { ltm, mode, rank };
 }
 
@@ -376,7 +384,7 @@ export const season11ArenaTileImages = {
   Squads: "https://cdn2.unrealengine.com/Fortnite%2Ffortnite-game%2Ftournaments%2F11BR_Arena_ModeTiles_Squad_ModeTile-1024x512-c543a187ce733be5ee9f6d17bfb74fb1f2e15f4a.jpg"
 };
 
-const arenaTileOf = (mode, build) => (arenaSeasonOf(build) >= 11 ? season11ArenaTileImages[mode]
+const arenaTileOf = (mode, build) => (arenaSeasonOf(build) >= 11 ? (season11ArenaTileImages[mode] ?? season11ArenaTileImages.Solo)
   : Number.parseInt(versionOf(build) ?? "", 10) >= 10 ? arenaTileImages[mode] : undefined);
 
 // The content page's tournamentinformation entries for the Arena events (services/content/pages.js), by their
@@ -387,15 +395,20 @@ const arenaTileOf = (mode, build) => (arenaSeasonOf(build) >= 11 ? season11Arena
 export function arenaTournamentInformation(build, origin = undefined, settingsValue = currentSettings()) {
   return shownArenaLtmsOf(build, settingsValue).map((ltm) => {
     const mode = modeOf(ltm);
+    const isLateGame = mode === "LateGame";
     return {
       tournament_display_id: arenaEventId(mode, arenaSeasonOf(build)),
-      title_line_1: "Arena",
-      title_line_2: mode,
+      title_line_1: isLateGame ? "Late Game" : "Arena",
+      title_line_2: isLateGame ? "Arena" : mode,
       schedule_info: "Compete any time",
-      flavor_description: "Prove your skill in this competitive mode! During each match, you'll earn Hype by either achieving high placements or eliminating opponents. As you gain Hype, you'll compete against tougher opponents with similar skill level.",
-      details_description: "Gain Hype to advance from the Open League to the Contender League to the Champion League. Scoring updates from division to division, with an increasing amount of Bus Fare lost with each match at higher divisions.",
-      short_format_title: "Arena",
-      long_format_title: `Arena (${mode})`,
+      flavor_description: isLateGame
+        ? "Drop straight into a shrinking late-game storm circle with weapons, heals, and materials! Supports Solo or Duos with separate Late Game Hype."
+        : "Prove your skill in this competitive mode! During each match, you'll earn Hype by either achieving high placements or eliminating opponents. As you gain Hype, you'll compete against tougher opponents with similar skill level.",
+      details_description: isLateGame
+        ? "Earn separate Late Game Hype from eliminations and placements while dropping straight into fast late-game circles."
+        : "Gain Hype to advance from the Open League to the Contender League to the Champion League. Scoring updates from division to division, with an increasing amount of Bus Fare lost with each match at higher divisions.",
+      short_format_title: isLateGame ? "Late Game Arena" : "Arena",
+      long_format_title: isLateGame ? "Late Game Arena" : `Arena (${mode})`,
       ...showdownColors,
       ...Object.fromEntries(showdownImageSlots.filter((slot) => slot.file).map((slot) => [slot.field, `${origin ?? ""}${showdownImagePath}/${slot.file}`])),
       ...(arenaTileOf(mode, build) ? { playlist_tile_image: arenaTileOf(mode, build) } : {}),

@@ -12,7 +12,7 @@ import { regionAllowsAddress, regionOf } from "../../matchmaking/regions.js";
 import { customMatchOptionsOf, customMatchOptionsText, parseBucket, serverRegion } from "../../matchmaking/service.js";
 import { managesSession } from "../../matchmaking/sessions.js";
 import { defaultHostingIps, httpsProxied, requestAddress, viaHttpProxy } from "../../network.js";
-import { arenaSeasonOf, arenaTicket } from "../../tournaments/arena.js";
+import { arenaModeOf, arenaSeasonKey, arenaSeasonOf, arenaTicket } from "../../tournaments/arena.js";
 import { showdownTicket, tournamentIdOf } from "../../tournaments/showdown.js";
 import { notRegionHost } from "./sessions.js";
 
@@ -96,9 +96,11 @@ export function ticketRoutes({ tokens, accounts, sessions, matchmaker, settings,
     // PriorityRatingExpansion, RatingDelta -1 after 1200 s), and Core's player counts are always past that.
     let arenaDivision = null;
     if (ltm?.arena) {
+      const arenaSeason = arenaSeasonOf(currentBuild());
+      const arenaKey = arenaSeasonKey(arenaSeason, arenaModeOf(playlistId, currentBuild()));
       const ticketed = arenaTicket({ playlistId, tournamentId: String(req.query["player.option.tournamentId"] ?? ""),
         windowId: String(req.query["player.option.windowId"] ?? ""), partySize: partyPlayerIds.length || 1, build: currentBuild(),
-        record: arena?.get?.(accountId, arenaSeasonOf(currentBuild())), settingsValue });
+        record: arena?.get?.(accountId, arenaKey), settingsValue });
       if (ticketed.error) {
         log("Matchmaking", `Refused ${accountId}'s Arena ticket for bucket ${bucketId}: ${ticketed.error.message} (${ticketed.error.code})`);
         return sendError(res, 400, ticketed.error.code, ticketed.error.message);

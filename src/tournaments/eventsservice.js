@@ -1,5 +1,5 @@
 import { regionMembers, serverRegionCodes } from "../matchmaking/regions.js";
-import { arenaEventId, arenaEvents, arenaModeOf, arenaPlayerOf, arenaSeasonOf, divisionTemplateId, divisionWindowId, hasArena } from "./arena.js";
+import { arenaEventId, arenaEvents, arenaLtmsOf, arenaModeOf, arenaPlayerOf, arenaSeasonKey, arenaSeasonOf, divisionTemplateId, divisionWindowId, hasArena } from "./arena.js";
 import { eliminationsStat, eventWindowsOf, eventsServiceBuild, hasShowdown, historiesOf, placementStat, showdownEvents, showdownPlaylistOf, showdownTiers,
   teamOf, tournamentIdOf } from "./showdown.js";
 import { eventsServicePayoutTable } from "./payouts.js";
@@ -122,7 +122,9 @@ export const subgroupTokensOf = (accountId, build, arena = arenaProvider()) => (
 export const eventsPlayerOf = (accountId, gameId = eventsGameId, build = null, arena = arenaProvider()) => {
   if (!hasArena(build)) return { gameId, accountId, tokens: subgroupTokensOf(accountId, build, arena), pendingPayouts: [], teams: {} };
   const season = arenaSeasonOf(build);
-  const { tokens, persistentScores } = arenaPlayerOf(arena?.get?.(accountId, season), season);
+  const hasLateGame = arenaLtmsOf(build).some((ltm) => ltm.lateGame);
+  const lateGameRecord = hasLateGame ? arena?.get?.(accountId, arenaSeasonKey(season, "LateGame")) : null;
+  const { tokens, persistentScores } = arenaPlayerOf(arena?.get?.(accountId, season), season, lateGameRecord);
   return { gameId, accountId, tokens: [...tokens, ...subgroupTokensOf(accountId, build, arena)], persistentScores, pendingPayouts: [], teams: {} };
 };
 
@@ -269,7 +271,7 @@ export function enteredWindowOf(accountId, playlistId, build, now = new Date(), 
   const mode = arenaModeOf(playlistId, build);
   if (mode) {
     const season = arenaSeasonOf(build);
-    const rank = arena?.get?.(accountId, season)?.division ?? 0;
+    const rank = arena?.get?.(accountId, arenaSeasonKey(season, mode))?.division ?? 0;
     const template = arenaEvents(build, { gameId }).templates.find((own) => own.eventTemplateId === divisionTemplateId(mode, rank, season));
     return template ? entered(arenaEventId(mode, season), divisionWindowId(mode, rank, season), template) : null;
   }
